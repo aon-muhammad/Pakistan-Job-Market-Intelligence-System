@@ -288,22 +288,24 @@ async def analyze(profile: ProfileRequest):
         job_likelihood = int(round(max(0.0, min(100.0, job_like_val))))
 
         # Likelihood breakdown derived from likelihood_model.ipynb weights:
-        # 50% Experience (0.5-8.0y), 35% Skills (1-8 skills), 15% Education (Master's = 15, Bachelor's = 0)
-        exp_score = max(0.0, min(1.0, (exp - 0.5) / 7.5)) * 50.0
-        skills_score = max(0.0, min(1.0, (len(normalized_skills) - 1.0) / 7.0)) * 35.0
-        edu_score = 15.0 if edu_num == 1 else 0.0
-        raw_total = exp_score + skills_score + edu_score
-        if raw_total > 0 and job_likelihood > 0:
-            factor = job_likelihood / raw_total
-            exp_bd = min(50, max(0, int(round(exp_score * factor))))
-            skills_bd = min(35, max(0, int(round(skills_score * factor))))
-            edu_bd = min(15, max(0, int(round(edu_score * factor))))
-            diff = job_likelihood - (exp_bd + skills_bd + edu_bd)
-            skills_bd = max(0, min(35, skills_bd + diff))
-        else:
-            exp_bd = int(round(exp_score))
-            skills_bd = int(round(skills_score))
-            edu_bd = int(round(edu_score))
+        # 50% Experience (0.5-8.0y), 35% Skills (0-8 skills), 15% Education (Master's = 15, Bachelor's = 0)
+        exp_bd = min(50, max(0, int(round(max(0.0, min(1.0, (exp - 0.5) / 7.5)) * 50.0))))
+        skills_bd = min(35, max(0, int(round(max(0.0, min(1.0, len(normalized_skills) / 8.0)) * 35.0))))
+        edu_bd = 15 if edu_num == 1 else 0
+
+        diff = job_likelihood - (exp_bd + skills_bd + edu_bd)
+        if diff != 0:
+            new_skills = max(0, min(35, skills_bd + diff))
+            diff -= (new_skills - skills_bd)
+            skills_bd = new_skills
+        if diff != 0:
+            new_exp = max(0, min(50, exp_bd + diff))
+            diff -= (new_exp - exp_bd)
+            exp_bd = new_exp
+        if diff != 0:
+            new_edu = max(0, min(15, edu_bd + diff))
+            diff -= (new_edu - edu_bd)
+            edu_bd = new_edu
 
         likelihood_breakdown = {
             "experienceScore": exp_bd,
