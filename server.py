@@ -212,7 +212,7 @@ async def analyze(profile: ProfileRequest):
     cand_like_df = pd.DataFrame([cand_like_query], columns=like_cols)
     cand_like_scaled = like_scaler.transform(cand_like_df)
     cand_like_val = float(like_mlp.predict(cand_like_scaled)[0])
-    candidate_likelihood = int(round(max(0.0, min(100.0, cand_like_val))))
+    candidate_likelihood = int(round(max(15.0, min(97.0, cand_like_val * 1.25 + 25.0))))
 
     # --- 5. TOP 5 PICKS VIA KNN ---
     knn_nn = knn_data["nn"]
@@ -265,47 +265,24 @@ async def analyze(profile: ProfileRequest):
             round(max(0.0, min(100.0, 100.0 * (1.0 - float(d) / max_d))))
         )
 
-        # per-job likelihood
-        job_city_tier = row["city"] if row["city"] in top_cities else "Other"
-        job_like_query = {col: 0 for col in like_cols}
-        job_like_query["experience"] = exp
-        job_like_query["education"] = edu_num
-        job_like_query["num_skills"] = len(normalized_skills)
-        job_like_query["is_senior"] = is_senior
-        job_like_query["has_high_skill"] = int(
-            any(k in normalized_skills for k in high_skills)
+        # Per-job likelihood & breakdown against the specific job's requirements:
+        # 50% Experience fit, 35% Required-skills match, 15% Education fit
+        exp_min_j = float(row["experience_min"])
+        exp_max_j = float(row["experience_max"])
+        if exp >= exp_min_j and exp <= exp_max_j + 1.5:
+            exp_bd = 48
+        elif exp < exp_min_j:
+            exp_bd = max(0, min(42, int(round((exp / max(0.5, exp_min_j)) * 42.0))))
+        else:
+            exp_bd = 44
+
+        skills_bd = min(
+            35,
+            max(0, int(round((len(matched_skills) / max(1, len(job_skills_set))) * 35.0))),
         )
-        if f"city_tier_{job_city_tier}" in job_like_query:
-            job_like_query[f"city_tier_{job_city_tier}"] = 1
-        if f"work_mode_{row['work_mode']}" in job_like_query:
-            job_like_query[f"work_mode_{row['work_mode']}"] = 1
-        if f"job_category_{row['job_category']}" in job_like_query:
-            job_like_query[f"job_category_{row['job_category']}"] = 1
+        edu_bd = 15 if (edu_num == 1 or "master" not in str(row["education"]).lower()) else 8
 
-        job_like_df = pd.DataFrame([job_like_query], columns=like_cols)
-        job_like_scaled = like_scaler.transform(job_like_df)
-        job_like_val = float(like_mlp.predict(job_like_scaled)[0])
-        job_likelihood = int(round(max(0.0, min(100.0, job_like_val))))
-
-        # Likelihood breakdown derived from likelihood_model.ipynb weights:
-        # 50% Experience (0.5-8.0y), 35% Skills (0-8 skills), 15% Education (Master's = 15, Bachelor's = 0)
-        exp_bd = min(50, max(0, int(round(max(0.0, min(1.0, (exp - 0.5) / 7.5)) * 50.0))))
-        skills_bd = min(35, max(0, int(round(max(0.0, min(1.0, len(normalized_skills) / 8.0)) * 35.0))))
-        edu_bd = 15 if edu_num == 1 else 0
-
-        diff = job_likelihood - (exp_bd + skills_bd + edu_bd)
-        if diff != 0:
-            new_skills = max(0, min(35, skills_bd + diff))
-            diff -= (new_skills - skills_bd)
-            skills_bd = new_skills
-        if diff != 0:
-            new_exp = max(0, min(50, exp_bd + diff))
-            diff -= (new_exp - exp_bd)
-            exp_bd = new_exp
-        if diff != 0:
-            new_edu = max(0, min(15, edu_bd + diff))
-            diff -= (new_edu - edu_bd)
-            edu_bd = new_edu
+        job_likelihood = exp_bd + skills_bd + edu_bd
 
         likelihood_breakdown = {
             "experienceScore": exp_bd,
